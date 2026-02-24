@@ -1,0 +1,465 @@
+{
+  "nodes": [
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        2064,
+        6192
+      ],
+      "id": "f7f32812-a1d1-481f-8fb5-1f2286cffc86",
+      "name": "When clicking ‘Execute workflow’"
+    },
+    {
+      "parameters": {
+        "operation": "limit"
+      },
+      "name": "Keep Top Domain2",
+      "type": "n8n-nodes-base.itemLists",
+      "typeVersion": 1,
+      "position": [
+        3024,
+        6112
+      ],
+      "id": "9e838f64-932a-4d06-b431-6e4a0be888f3"
+    },
+    {
+      "parameters": {
+        "authentication": "airtableTokenApi",
+        "operation": "list",
+        "application": {
+          "__rl": true,
+          "value": "https://airtable.com/appCpjb0jSsfSA1SY/tbl9hB0oGH7fTJt9t/viwBySeZahCvQvdr8?blocks=hide",
+          "mode": "url"
+        },
+        "table": {
+          "__rl": true,
+          "value": "https://airtable.com/appCpjb0jSsfSA1SY/tbl9hB0oGH7fTJt9t/viwBySeZahCvQvdr8?blocks=hide",
+          "mode": "url"
+        },
+        "additionalOptions": {
+          "filterByFormula": "{Status}='To Do'"
+        }
+      },
+      "name": "Read To Do10",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 1,
+      "position": [
+        2352,
+        6192
+      ],
+      "id": "0b0d293d-ee42-41f4-836a-d5f8303403f8",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "Mlsl9GCwyKp4oK0B",
+          "name": "Airtable Personal Access Token account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://autocomplete.clearbit.com/v1/companies/suggest",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "query",
+              "value": "={{ $json.fields['Company Name'] }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Find Domain (Clearbit)7",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        2576,
+        6192
+      ],
+      "id": "bc806b16-52f7-4769-b53b-c723c672594d",
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "url": "https://api.snov.io/v2/domain-emails-with-info",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "=domain",
+              "value": "={{ $('Keep Top Domain2').item.json.domain }}"
+            },
+            {
+              "name": "type",
+              "value": "all"
+            },
+            {
+              "name": "limit",
+              "value": "10"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "name": "Find Emails (Snov.io)7",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 3,
+      "position": [
+        3312,
+        6112
+      ],
+      "id": "0609482e-b98b-4561-b5ca-ae52a579fa44",
+      "alwaysOutputData": false,
+      "executeOnce": false,
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "sjFkc5ZByFZgYawj",
+          "name": "Bearer Auth account 2"
+        }
+      },
+      "continueOnFail": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// 1. GET DATA\nconst airtableData = $(\"Read To Do10\").first().json;\nconst domainData = $(\"Keep Top Domain2\").first().json;\nconst snovData = $json; \n\nconst rowId = airtableData.id;\nconst domain = domainData ? domainData.domain : \"Unknown\";\n\n// 2. LOGIC: ONLY \"Done\" OR \"Failed\"\nif (snovData.error || !snovData.emails || snovData.emails.length === 0) {\n    return [{\n        json: {\n            id: rowId,\n            status: \"Failed\", // Requirement: Normalize all errors to 'Failed'\n            domain: domain,\n            errorMessage: \"Snov.io could not find data for this domain\"\n        }\n    }];\n}\n\n// 3. PRIORITIZE ROLES\nconst verifiedEmails = snovData.emails.filter(e => e.status === \"verified\");\nconst pool = verifiedEmails.length > 0 ? verifiedEmails : snovData.emails;\nconst priorityTitles = [\"CEO\", \"CFO\", \"Founder\", \"Partner\", \"Principal\", \"Director\", \"Head\", \"VP\", \"Managing Director\"];\n\nlet bestCandidate = null;\nlet bestScore = 999;\n\nfor (const person of pool) {\n    const title = (person.position || \"\").toLowerCase();\n    for (let i = 0; i < priorityTitles.length; i++) {\n        if (title.includes(priorityTitles[i].toLowerCase())) {\n            if (i < bestScore) {\n                bestScore = i;\n                bestCandidate = person;\n            }\n            break;\n        }\n    }\n}\n\nif (!bestCandidate) bestCandidate = pool[0];\n\n// 4. RETURN SUCCESS\nreturn [{\n    json: {\n        id: rowId,\n        name: `${bestCandidate.firstName || \"\"} ${bestCandidate.lastName || \"\"}`.trim(),\n        role: bestCandidate.position || \"\",\n        email: bestCandidate.email || \"\",\n        linkedin: bestCandidate.sourcePage || \"\",\n        domain: domain,\n        status: \"Done\"\n    }\n}];"
+      },
+      "name": "Parse Result7",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 1,
+      "position": [
+        3536,
+        6112
+      ],
+      "id": "5805865c-2116-48ff-a6f9-f20224e79310"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "49a1d69a-16af-4ad6-9460-212c5d1dec2e",
+              "name": "id",
+              "value": "={{ $json.id }}",
+              "type": "string"
+            },
+            {
+              "id": "2631285a-e768-4e2f-9d00-26447ef7834e",
+              "name": "Status",
+              "value": "={{ $json.status }}",
+              "type": "string"
+            },
+            {
+              "id": "afd72ec8-a2ce-48f2-9404-e69b70f64ead",
+              "name": "Person Name",
+              "value": "={{ $json.name }}",
+              "type": "string"
+            },
+            {
+              "id": "b2871d11-89c4-4a9c-859f-15dba9d5acdf",
+              "name": "Role",
+              "value": "={{ $json.role }}",
+              "type": "string"
+            },
+            {
+              "id": "7d7aa7d5-b2bf-4b6b-817d-5ee4e9da23b4",
+              "name": "Email",
+              "value": "={{ $json.email }}",
+              "type": "string"
+            },
+            {
+              "id": "7f923c59-8940-45c5-afcb-01f94d6385c8",
+              "name": "Linkedin",
+              "value": "={{ $json.linkedin }}",
+              "type": "string"
+            },
+            {
+              "id": "9c5245bb-c0cc-4dec-a545-7c805e86f557",
+              "name": "Domain",
+              "value": "={{ $json.domain }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3760,
+        6112
+      ],
+      "id": "8323b865-dea6-4b78-89fb-cfdb9a40bd23",
+      "name": "Edit Fields2"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2800,
+        6192
+      ],
+      "id": "efcce98a-fefa-4783-a829-12784b69fa25",
+      "name": "Loop Over Items1"
+    },
+    {
+      "parameters": {
+        "operation": "create",
+        "base": {
+          "__rl": true,
+          "value": "appCpjb0jSsfSA1SY",
+          "mode": "list"
+        },
+        "table": {
+          "__rl": true,
+          "value": "tblo7di23ZxcORl0q",
+          "mode": "list"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Status": "={{ $json.Status }}",
+            "Person Name": "={{ $json['Person Name'] }}",
+            "Role": "={{ $json.Role }}",
+            "Email": "={{ $json.Email }}",
+            "Domain": "={{ $json.Domain }}",
+            "Company Name": "={{ $('Keep Top Domain2').item.json.name }}",
+            "Linkedin": "={{ $json.Linkedin }}"
+          }
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 2.1,
+      "position": [
+        3936,
+        6112
+      ],
+      "id": "6047dda2-1e94-469f-926c-80a75bd65200",
+      "name": "Create a record1",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "Mlsl9GCwyKp4oK0B",
+          "name": "Airtable Personal Access Token account 2"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "2631285a-e768-4e2f-9d00-26447ef7834e",
+              "name": "Status",
+              "value": "Done",
+              "type": "string"
+            },
+            {
+              "id": "3a314ab9-d1eb-4ab6-8432-8645eb09fafa",
+              "name": "id",
+              "value": "={{ $('Read To Do10').item.json.id }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3040,
+        5904
+      ],
+      "id": "cb0d5ba9-2bb3-4694-bc92-71b568f95262",
+      "name": "Set Done Status"
+    },
+    {
+      "parameters": {
+        "operation": "removeDuplicates",
+        "compare": "={{ $json.id }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.itemLists",
+      "typeVersion": 3,
+      "position": [
+        3280,
+        5904
+      ],
+      "id": "cfd8306d-9580-4e71-aa7e-68ea24856968",
+      "name": "Remove Duplicate IDs"
+    },
+    {
+      "parameters": {
+        "authentication": "airtableTokenApi",
+        "operation": "update",
+        "application": {
+          "__rl": true,
+          "value": "https://airtable.com/appCpjb0jSsfSA1SY/tbl9hB0oGH7fTJt9t/viwBySeZahCvQvdr8?blocks=hide",
+          "mode": "url"
+        },
+        "table": {
+          "__rl": true,
+          "value": "https://airtable.com/appCpjb0jSsfSA1SY/tbl9hB0oGH7fTJt9t/viwBySeZahCvQvdr8?blocks=hide",
+          "mode": "url"
+        },
+        "id": "={{ $json.id }}",
+        "options": {}
+      },
+      "name": "Update Airtable11",
+      "type": "n8n-nodes-base.airtable",
+      "typeVersion": 1,
+      "position": [
+        3504,
+        5904
+      ],
+      "id": "f3711134-4fa7-45c9-9ad7-1a743d33c701",
+      "credentials": {
+        "airtableTokenApi": {
+          "id": "Mlsl9GCwyKp4oK0B",
+          "name": "Airtable Personal Access Token account 2"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "When clicking ‘Execute workflow’": {
+      "main": [
+        [
+          {
+            "node": "Read To Do10",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Keep Top Domain2": {
+      "main": [
+        [
+          {
+            "node": "Find Emails (Snov.io)7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read To Do10": {
+      "main": [
+        [
+          {
+            "node": "Find Domain (Clearbit)7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Domain (Clearbit)7": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find Emails (Snov.io)7": {
+      "main": [
+        [
+          {
+            "node": "Parse Result7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Result7": {
+      "main": [
+        [
+          {
+            "node": "Edit Fields2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Edit Fields2": {
+      "main": [
+        [
+          {
+            "node": "Create a record1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Over Items1": {
+      "main": [
+        [
+          {
+            "node": "Set Done Status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Keep Top Domain2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create a record1": {
+      "main": [
+        [
+          {
+            "node": "Loop Over Items1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Done Status": {
+      "main": [
+        [
+          {
+            "node": "Remove Duplicate IDs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Remove Duplicate IDs": {
+      "main": [
+        [
+          {
+            "node": "Update Airtable11",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "4dfaca309cec88f25402a3e39ef556a4def5f00f800c0c5571aebd3e745eb369"
+  }
+}
